@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+body { margin: 0; padding: 18px 20px 12px; background: #14161a; color: #e8eaed; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+header { display: flex; align-items: center; justify-content: space-between; }
+h1 { font-size: 17px; margin: 0; }
+h2 { font-size: 13px; margin: 18px 0 8px; color: rgba(255, 255, 255, .7); font-weight: 600; }
+.hint { color: rgba(255, 255, 255, .5); font-size: 12px; margin: 6px 0; }
+.profile { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px; margin-top: 8px; border-radius: 10px; background: #1d2026; }
+.profile .dot { width: 12px; height: 12px; border-radius: 50%; }
+.profile .title { font-weight: 600; }
+.profile .title small { font-weight: 400; color: rgba(255, 255, 255, .5); margin-left: 6px; }
+.profile .state { grid-column: 2; font-size: 12px; color: rgba(255, 255, 255, .6); }
+.profile .state.ok { color: #74e2be; }
+.profile .state.needsLogin, .profile .state.error { color: #ffb347; }
+.profile .actions { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.profile .extra { grid-column: 2 / span 2; display: flex; gap: 10px; align-items: center; font-size: 12px; color: rgba(255, 255, 255, .6); }
+button { font: inherit; color: #e8eaed; background: #2b3039; border: 0; border-radius: 7px; padding: 5px 10px; cursor: pointer; }
+button:hover { background: #363c48; }
+button.primary { background: #3b6de0; }
+button.primary:hover { background: #4a7bf0; }
+button.ghost { background: transparent; border: 1px solid rgba(255, 255, 255, .2); }
+button.danger:hover { background: #7a2d33; }
+input[type=text], input:not([type]) { font: inherit; color: inherit; background: #0f1114; border: 1px solid rgba(255, 255, 255, .15); border-radius: 7px; padding: 5px 8px; }
+.add-row { display: flex; gap: 8px; }
+.add-row input { flex: 1; min-width: 0; }
+.prefs label { display: block; margin: 6px 0; }
+footer { margin-top: 16px; color: rgba(255, 255, 255, .35); font-size: 11px; }

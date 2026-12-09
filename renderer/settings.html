@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+  <title>账号与设置</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <header>
+    <h1>账号与设置</h1>
+    <button id="refresh" class="ghost">立即刷新</button>
+  </header>
+  <p class="hint">每个账号的登录都保存在它自己的目录里，互不影响。「系统」账号读取这台电脑上 Claude Code / Codex 已有的登录。</p>
+  <section id="profiles"></section>
+  <section class="add">
+    <h2>添加账号</h2>
+    <div class="add-row">
+      <input id="newLabel" maxlength="24" placeholder="名称（可选，如 学校 / 个人）">
+      <button data-add="claude">+ Claude</button>
+      <button data-add="codex">+ Codex</button>
+    </div>
+    <p class="hint">添加后会打开一个终端完成登录，登录成功后自动出现在悬浮窗里。</p>
+  </section>
+  <section class="prefs">
+    <h2>偏好</h2>
+    <label><input type="checkbox" id="autostart"> 开机自动启动</label>
+    <label><input type="checkbox" id="widgetVisible"> 显示悬浮窗</label>
+  </section>
+  <footer id="version"></footer>
+  <script src="settings.js"></script>
+</body>
+</html>
