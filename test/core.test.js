@@ -239,3 +239,28 @@ test('gauge markup: one ring per account, a red stretch only when over pace', ()
   assert.match(Gauge.rows([{ ...base, needsLogin: true, remaining: null, profileId: 'p1' }], 0), /data-login="p1"/);
   assert.equal(Gauge.rows([{ ...base, name: '<script>' }], 0).includes('<script>'), false);
 });
+
+test('WSL logins are found per distro and user, and adopted once as their own accounts', async () => {
+  const { detectWslLogins } = require('../src/detect');
+  const root = String.raw`\\wsl.localhost\Ubuntu\home`;
+  const files = new Set([String.raw`\\wsl.localhost\Ubuntu\home\cwc\.claude\.credentials.json`]);
+  const fsImpl = {
+    readdirSync: dir => { if (dir === root) return ['cwc', 'bad name']; throw new Error('no such distro'); },
+    existsSync: file => files.has(file)
+  };
+  const found = await detectWslLogins({ distros: ['Ubuntu', 'gone', 'bad;name'], fsImpl, platform: 'win32' });
+  assert.deepEqual(found.map(f => [f.provider, f.distro, f.user]), [['claude', 'Ubuntu', 'cwc']]);
+  assert.deepEqual(await detectWslLogins({ distros: ['Ubuntu'], fsImpl, platform: 'darwin' }), []);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wsl-'));
+  const store = new ProfileStore(path.join(dir, 'p.json'), path.join(dir, 'profiles'));
+  assert.equal(store.adoptWsl(found), 1);
+  assert.equal(store.adoptWsl(found), 0); // not duplicated
+  const wsl = store.list().find(p => p.kind === 'system:wsl');
+  assert.equal(wsl.home, String.raw`\\wsl.localhost\Ubuntu\home\cwc\.claude`);
+  store.remove(wsl.id);
+  assert.equal(store.adoptWsl(found), 0); // a deleted one stays deleted
+  const plan = loginPlan({ provider: 'claude', kind: 'system:wsl', home: wsl.home, wsl: { distro: 'Ubuntu', user: 'cwc' } }, 'win32', {});
+  assert.match(plan.args[1], /wsl\.exe -d Ubuntu -u cwc -- bash -lc "claude auth login"/);
+  assert.equal(loginPlan({ provider: 'claude', kind: 'system:wsl', wsl: { distro: 'a b', user: 'x' } }, 'win32', {}), null);
+});

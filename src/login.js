@@ -14,6 +14,12 @@ const appleScriptQuote = value => `"${String(value).replace(/\\/g, '\\\\').repla
 function loginPlan(profile, platform = process.platform, baseEnv = process.env) {
   const command = COMMANDS[profile.provider];
   if (!command) return null;
+  if (profile.kind === 'system:wsl' && platform === 'win32' && profile.wsl) {
+    // The login lives inside the distro, so sign in there. Distro and user names were validated when found.
+    const { distro, user } = profile.wsl;
+    if (!/^[A-Za-z0-9._-]+$/.test(distro) || !/^[A-Za-z0-9._-]+$/.test(user)) return null;
+    return { file: 'cmd.exe', args: ['/c', `start "" wsl.exe -d ${distro} -u ${user} -- bash -lc "${command}"`], options: { env: { ...baseEnv }, detached: true, stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: false } };
+  }
   const isolated = profile.kind === 'isolated' && profile.home;
   const variable = ENV_VARS[profile.provider];
   const env = isolated ? { ...baseEnv, [variable]: profile.home } : { ...baseEnv };

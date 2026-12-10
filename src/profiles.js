@@ -17,12 +17,17 @@ class ProfileStore {
     this.file = file;
     this.profilesDir = profilesDir;
     this.profiles = [];
-    try { const saved = JSON.parse(fs.readFileSync(file, 'utf8')); if (Array.isArray(saved.profiles)) this.profiles = saved.profiles; } catch { /* first run */ }
+    this.ignored = []; // WSL logins the user deleted, so detection does not bring them back
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Array.isArray(saved.profiles)) this.profiles = saved.profiles;
+      if (Array.isArray(saved.ignored)) this.ignored = saved.ignored;
+    } catch { /* first run */ }
   }
 
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, JSON.stringify({ profiles: this.profiles }, null, 2));
+    fs.writeFileSync(this.file, JSON.stringify({ profiles: this.profiles, ignored: this.ignored }, null, 2));
   }
 
   list() { return this.profiles.map(p => ({ ...p })); }
@@ -50,6 +55,19 @@ class ProfileStore {
     }
     if (changed) this.save();
     return changed;
+  }
+
+  /** Adopts logins found inside WSL (see detect.js). Returns how many accounts were added. */
+  adoptWsl(found) {
+    let added = 0;
+    for (const item of found) {
+      const id = `${item.provider}-wsl-${item.distro}-${item.user}`;
+      if (this.get(id) || (this.ignored || []).includes(id)) continue;
+      this.profiles.push({ id, provider: item.provider, kind: 'system:wsl', label: '', home: item.home, wsl: { distro: item.distro, user: item.user }, hue: this.nextHue(), visible: true });
+      added++;
+    }
+    if (added) { this.sort(); this.save(); }
+    return added;
   }
 
   nextHueAfter(taken) {
@@ -91,6 +109,7 @@ class ProfileStore {
     const profile = this.get(id);
     if (!profile || profile.kind === 'auto') return false;
     this.profiles = this.profiles.filter(p => p.id !== id);
+    if (profile.kind === 'system:wsl') this.ignored.push(id);
     if (profile.kind === 'isolated' && profile.home && path.resolve(profile.home).startsWith(path.resolve(this.profilesDir) + path.sep)) {
       fs.rmSync(profile.home, { recursive: true, force: true });
     }

@@ -7,6 +7,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 function kindText(profile) {
   if (profile.kind === 'isolated') return '独立登录';
   if (profile.kind === 'auto') return '跟随 IDE';
+  if (profile.kind === 'system:wsl') return `WSL · ${profile.wsl?.distro || ''}`;
   return '系统';
 }
 
@@ -54,6 +55,12 @@ document.querySelector('.add').addEventListener('click', async event => {
   const profile = await api.addProfile(button.dataset.add, input.value);
   input.value = '';
   await api.login(profile.id);
+  await load();
+});
+document.getElementById('detect')?.addEventListener('click', async event => {
+  event.target.disabled = true; event.target.textContent = '检测中…';
+  const added = await api.detectLogins();
+  event.target.disabled = false; event.target.textContent = added ? `已添加 ${added} 个` : '没有发现新的登录';
   await load();
 });
 document.getElementById('refresh').addEventListener('click', async () => { await api.refresh(); await load(); });

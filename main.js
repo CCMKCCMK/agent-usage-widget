@@ -9,6 +9,7 @@ const { fetchClaude } = require('./src/providers/claude');
 const { fetchCodex } = require('./src/providers/codex');
 const { fetchAntigravity } = require('./src/providers/antigravity');
 const { launchLogin } = require('./src/login');
+const { detectWslLogins } = require('./src/detect');
 
 const WIDGET_SIZE = { width: 332, height: 220 };
 const REFRESH_LOOP_MS = 60_000;
@@ -202,6 +203,11 @@ function registerIpc() {
   ipcMain.handle('profiles:remove', (_event, id) => { const ok = store.remove(id); engine.state.delete(id); notifyProfilesChanged(); return ok; });
   ipcMain.handle('profiles:update', (_event, id, patch) => { const profile = store.update(id, patch || {}); notifyProfilesChanged(); return profile; });
   ipcMain.handle('profiles:login', (_event, id) => startLogin(id));
+  ipcMain.handle('profiles:detect', async () => {
+    const added = store.adoptWsl(await detectWslLogins());
+    if (added) { await engine.refreshAll({ force: true }).catch(() => {}); notifyProfilesChanged(); }
+    return added;
+  });
   ipcMain.handle('profiles:refresh', async () => { await engine.refreshAll({ force: true }); notifyProfilesChanged(); });
   ipcMain.handle('app:settings', () => ({ autostart: settings.autostart, widgetVisible: settings.widgetVisible, platform: process.platform, version: app.getVersion() }));
   ipcMain.handle('app:set-setting', (_event, key, value) => {
@@ -217,8 +223,15 @@ app.whenReady().then(() => {
   const userData = app.getPath('userData');
   settingsFile = path.join(userData, 'settings.json');
   loadSettings();
+  // Keep the login item pointing at this install (it moves when the app is updated or reinstalled).
+  if (app.isPackaged && settings.autostart) app.setLoginItemSettings({ openAtLogin: true });
   store = new ProfileStore(path.join(userData, 'profiles.json'), path.join(userData, 'profiles'));
   store.ensureDefaults();
+  if (!settings.wslScanned) {
+    // Once: pick up Claude/Codex logins that live inside WSL. Later scans are on request (settings window).
+    settings.wslScanned = true; saveSettings();
+    detectWslLogins().then(found => { if (store.adoptWsl(found)) engine.refreshAll({ force: true }).catch(() => {}).finally(notifyProfilesChanged); }).catch(() => {});
+  }
   engine = new Engine({
     store,
     fetchers: { claude: fetchClaude, codex: fetchCodex, antigravity: profile => fetchAntigravity(profile) }
