@@ -44,14 +44,16 @@ Every account you add here gets its own private folder (`CLAUDE_CONFIG_DIR` / `C
 one in never touches another login on your machine, and deleting it removes only that folder. Accounts
 that were already on your machine are only *read*.
 
-**Antigravity** is the exception: it has no official usage API, so the widget asks the local Antigravity
-language server, which means it shows whichever account the IDE or `agy` is signed in to, and only while
-that is running. Gemini and Claude/GPT are shown as two separate rings.
+**Antigravity** is read through its own CLI, `agy usage`, which reports a **weekly** limit and a **5-hour**
+limit (each with its reset time) for the Gemini models and for the Claude/GPT models — two rings. It needs
+Antigravity's `agy` command signed in (`agy login`); it does not need the IDE to be open. If `agy` is not
+installed, a running Antigravity IDE is asked instead. Either way it shows whichever account Antigravity is
+signed in to, so Antigravity cannot be isolated per account like Claude and Codex can.
 
 ## Privacy
 
 The widget talks only to the providers' own usage endpoints (Anthropic, OpenAI via the local `codex`
-tool, and the local Antigravity server) using the tokens already on your machine. Nothing is sent
+tool, and Antigravity via its local `agy` command) using the tokens already on your machine. Nothing is sent
 anywhere else, and there is no telemetry.
 
 ## Build from source

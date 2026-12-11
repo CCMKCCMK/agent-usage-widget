@@ -209,7 +209,7 @@ function registerIpc() {
     return added;
   });
   ipcMain.handle('profiles:refresh', async () => { await engine.refreshAll({ force: true }); notifyProfilesChanged(); });
-  ipcMain.handle('app:settings', () => ({ autostart: settings.autostart, widgetVisible: settings.widgetVisible, platform: process.platform, version: app.getVersion() }));
+  ipcMain.handle('app:settings', () => ({ autostart: app.isPackaged ? app.getLoginItemSettings().openAtLogin : settings.autostart, widgetVisible: settings.widgetVisible, platform: process.platform, version: app.getVersion() }));
   ipcMain.handle('app:set-setting', (_event, key, value) => {
     if (key === 'autostart') applyAutostart(Boolean(value));
     if (key === 'widgetVisible') setWidgetVisible(Boolean(value));

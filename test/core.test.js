@@ -8,7 +8,7 @@ const { roll, computePace } = require('../src/core/pace');
 const { gaugeRow, gaugeRows, hasExpiredReading } = require('../src/core/model');
 const { parseUsage, parseCredentials, mergeCredentials, fetchClaude } = require('../src/providers/claude');
 const { parseRateLimits, fetchCodex } = require('../src/providers/codex');
-const { parseUserStatus, fetchAntigravity, mergeCandidates } = require('../src/providers/antigravity');
+const { parseUserStatus, parseAgyUsage, fetchAntigravity, mergeCandidates } = require('../src/providers/antigravity');
 const { ProfileStore, shortName } = require('../src/profiles');
 const { loginPlan, launchLogin } = require('../src/login');
 const { Engine } = require('../src/engine');
@@ -147,9 +147,9 @@ test('Antigravity splits the Gemini pool from the Claude/GPT pool and takes the 
 
 test('Antigravity fetch builds one snapshot per pool, or reports offline', async () => {
   const profile = { id: 'antigravity', hue: '#aaa', hue2: '#bbb' };
-  const ok = await fetchAntigravity(profile, { read: async () => antigravityStatus, now: () => 7 });
+  const ok = await fetchAntigravity(profile, { read: async () => antigravityStatus, readAgy: async () => null, now: () => 7 });
   assert.deepEqual(ok.snapshots.map(s => [s.id, s.hue]), [['antigravity:gemini', '#aaa'], ['antigravity:claude', '#bbb']]);
-  assert.equal((await fetchAntigravity(profile, { read: async () => null })).offline, true);
+  assert.equal((await fetchAntigravity(profile, { read: async () => null, readAgy: async () => null })).offline, true);
 });
 
 test('Antigravity process discovery keeps only matching processes that listen', () => {
@@ -263,4 +263,24 @@ test('WSL logins are found per distro and user, and adopted once as their own ac
   const plan = loginPlan({ provider: 'claude', kind: 'system:wsl', home: wsl.home, wsl: { distro: 'Ubuntu', user: 'cwc' } }, 'win32', {});
   assert.match(plan.args[1], /wsl\.exe -d Ubuntu -u cwc -- bash -lc "claude auth login"/);
   assert.equal(loginPlan({ provider: 'claude', kind: 'system:wsl', wsl: { distro: 'a b', user: 'x' } }, 'win32', {}), null);
+});
+
+test('agy usage: a weekly and a 5-hour window per group, each with its own reset', async () => {
+  const sample = { command: { name: 'usage', data: { groups: [
+    { name: 'Gemini Models', buckets: [
+      { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.975918710231781, reset_time: '2026-12-16T20:08:23Z' },
+      { id: 'gemini-5h', window: '5h', remaining_fraction: 1, reset_time: '2026-12-11T08:32:27Z' }] },
+    { name: 'Claude and GPT models', buckets: [
+      { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.4, reset_time: '2026-12-18T03:32:27Z' },
+      { id: '3p-5h', window: '5h', remaining_fraction: 0, reset_time: '2026-12-11T08:32:27Z' }] }] } } };
+  const parsed = parseAgyUsage(JSON.stringify(sample));
+  assert.deepEqual(parsed.pools.map(p => p.id), ['gemini', 'claude']);
+  const [gemini, claude] = parsed.pools;
+  assert.deepEqual(gemini.windows.map(w => [w.key, w.usedPercent, w.windowMinutes]), [['seven_day', 2, 10080], ['five_hour', 0, 300]]);
+  assert.equal(gemini.windows[0].resetsAt, Date.parse('2026-12-16T20:08:23Z') / 1000);
+  assert.deepEqual(claude.windows.map(w => w.usedPercent), [60, 100]);
+  assert.equal(parseAgyUsage('not json'), null);
+  const result = await fetchAntigravity({ id: 'a', hue: '#1', hue2: '#2' }, { readAgy: async () => parsed, read: async () => null, now: () => 1 });
+  assert.equal(result.snapshots.length, 2);
+  assert.equal(result.snapshots[0].windows.length, 2);
 });

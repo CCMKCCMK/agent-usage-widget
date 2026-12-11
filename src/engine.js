@@ -2,7 +2,7 @@
 const { EventEmitter } = require('events');
 const { shortName } = require('./profiles');
 
-const MIN_GAP_MS = { claude: 5 * 60_000, codex: 2 * 60_000, antigravity: 30_000 };
+const MIN_GAP_MS = { claude: 5 * 60_000, codex: 2 * 60_000, antigravity: 60_000 };
 const RATE_LIMIT_BACKOFF_MS = 10 * 60_000;
 const STALE_AFTER_MS = 30 * 60_000;
 

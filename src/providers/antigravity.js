@@ -1,10 +1,15 @@
 'use strict';
-// Antigravity runs a local language server for whoever is signed in to the IDE / agy CLI. Its
-// GetUserStatus call lists the model quotas of that account: one pool for the Gemini models and
-// one shared by the Claude / GPT models. There is no account to choose here: it follows the IDE.
+// Antigravity's own CLI reports the account's quota: `agy usage --json` gives, for the Gemini
+// group and for the Claude/GPT group, a weekly limit and a 5-hour limit, each with its reset time.
+// That works without the IDE running. When `agy` is not installed, the local language server of a
+// running IDE is asked instead (it only knows one window per model). Either way it is whoever is
+// signed in to Antigravity: there is no account to choose here.
 const http = require('http');
 const https = require('https');
 const { execFile } = require('child_process');
+const os = require('os');
+const fs = require('fs');
+const nodePath = require('path');
 
 const PATH = '/exa.language_server_pb.LanguageServerService/GetUserStatus';
 const PROCESS_PATTERN = /language_server|antigravity|(^|[\\/\s])agy(\.exe)?(\s|$)/i;
@@ -111,19 +116,80 @@ async function readUserStatus({ timeoutMs = 2500 } = {}) {
   return null;
 }
 
+
+// ---- agy usage --json -------------------------------------------------------------------------
+
+const WEEK = 7 * 24 * 60;
+const SESSION = 5 * 60;
+
+// `agy usage --json` -> { pools: [{ id, name, windows }] }. Each bucket carries window ("weekly" | "5h"),
+// remaining_fraction and reset_time; the weekly one drives the ring and its pace marker, the 5h one is the session.
+function parseAgyUsage(output) {
+  let root;
+  try { root = typeof output === 'string' ? JSON.parse(output) : output; } catch { return null; }
+  const groups = root?.command?.data?.groups;
+  if (!Array.isArray(groups)) return null;
+  const pools = [];
+  for (const group of groups) {
+    const gemini = /gemini/i.test(String(group.name || ''));
+    const meta = gemini ? POOLS[0] : POOLS[1];
+    const windows = [];
+    for (const bucket of group.buckets || []) {
+      if (!Number.isFinite(bucket.remaining_fraction)) continue;
+      const weekly = bucket.window === 'weekly' || /weekly/i.test(bucket.name || '');
+      const reset = Date.parse(bucket.reset_time);
+      windows.push({
+        key: weekly ? 'seven_day' : 'five_hour', label: weekly ? '每周' : '当前会话', windowMinutes: weekly ? WEEK : SESSION,
+        usedPercent: Math.round((1 - Math.max(0, Math.min(1, bucket.remaining_fraction))) * 100),
+        resetsAt: Number.isFinite(reset) ? Math.floor(reset / 1000) : null
+      });
+    }
+    if (windows.length) pools.push({ id: meta.id, name: meta.name, windows });
+  }
+  return pools.length ? { pools } : null;
+}
+
+function agyCandidates() {
+  const exe = process.platform === 'win32' ? 'agy.exe' : 'agy';
+  return [nodePath.join(os.homedir(), '.gemini', 'bin', exe), nodePath.join(os.homedir(), '.local', 'bin', exe), exe]
+    .filter((file, index) => index === 2 || fs.existsSync(file));
+}
+
+async function readAgyUsage({ run: runImpl = run, candidates = agyCandidates() } = {}) {
+  for (const file of candidates) {
+    const parsed = parseAgyUsage(await runImpl(file, ['usage', '--json']));
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+let knownEmail = null;
+
 /** Resolves to { email, snapshots: [...] } or { offline: true }; never throws. */
-async function fetchAntigravity(profile, { read = readUserStatus, now = Date.now } = {}) {
-  let status;
-  try { status = await read(); } catch { status = null; }
-  const parsed = status && parseUserStatus(status);
+async function fetchAntigravity(profile, { read = readUserStatus, readAgy = readAgyUsage, now = Date.now } = {}) {
+  let parsed = null;
+  try { parsed = await readAgy(); } catch { parsed = null; }
+  let email = knownEmail;
+  let plan = null;
+  if (!parsed || !email) {
+    // The IDE's language server names the account (agy does not) and is the fallback without agy.
+    let status = null;
+    try { status = await read(); } catch { status = null; }
+    const fromServer = status && parseUserStatus(status);
+    if (fromServer) {
+      email = fromServer.email || email; plan = fromServer.plan;
+      if (!parsed && fromServer.pools.length) parsed = { pools: fromServer.pools };
+    }
+  }
   if (!parsed || !parsed.pools.length) return { offline: true };
+  if (email) knownEmail = email;
   return {
-    email: parsed.email,
+    email,
     snapshots: parsed.pools.map((pool, index) => ({
       id: `${profile.id}:${pool.id}`, provider: 'antigravity', name: pool.name, label: null, hue: index === 0 ? profile.hue : profile.hue2,
-      state: 'ok', plan: parsed.plan, windows: pool.windows, updatedAt: now(), error: null
+      state: 'ok', plan, windows: pool.windows, updatedAt: now(), error: null
     }))
   };
 }
 
-module.exports = { fetchAntigravity, parseUserStatus, mergeCandidates, POOLS };
+module.exports = { fetchAntigravity, parseUserStatus, parseAgyUsage, readAgyUsage, mergeCandidates, readUserStatus, POOLS };
