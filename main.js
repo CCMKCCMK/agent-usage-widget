@@ -19,6 +19,17 @@ const LOGIN_WATCH_MS = 10 * 60_000;
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
+// A small rolling log so a vanished widget can be explained: why it quit, and any crash.
+function log(message) {
+  try {
+    const file = path.join(app.getPath('userData'), 'widget.log');
+    try { if (fs.statSync(file).size > 200_000) fs.renameSync(file, file + '.old'); } catch { /* new file */ }
+    fs.appendFileSync(file, `${new Date().toISOString()} [${process.pid}] ${message}\n`);
+  } catch { /* logging must never break the widget */ }
+}
+process.on('uncaughtException', error => log(`uncaughtException: ${error?.stack || error}`));
+process.on('unhandledRejection', reason => log(`unhandledRejection: ${reason?.stack || reason}`));
+
 let widget = null;
 let settingsWindow = null;
 let tray = null;
@@ -97,7 +108,11 @@ function createWidget() {
   if (process.platform === 'darwin') widget.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   widget.loadFile(path.join(__dirname, 'renderer', 'widget.html'));
   widget.once('ready-to-show', () => { if (settings.widgetVisible) widget.showInactive(); keepOnTop(); });
-  widget.on('closed', () => { widget = null; });
+  widget.on('closed', () => { log('widget window closed'); widget = null; });
+  widget.webContents.on('render-process-gone', (_event, details) => {
+    log(`widget renderer gone: ${details.reason}`);
+    if (widget && !widget.isDestroyed()) widget.destroy(); // the tick below rebuilds it
+  });
 }
 
 function openSettings() {
@@ -237,6 +252,7 @@ app.whenReady().then(() => {
     fetchers: { claude: fetchClaude, codex: fetchCodex, antigravity: profile => fetchAntigravity(profile) }
   });
   engine.on('update', pushRows);
+  log(`start v${app.getVersion()} ${process.platform}`);
   registerIpc();
   createWidget();
   buildTray();
@@ -248,12 +264,19 @@ app.whenReady().then(() => {
     pushRows();
     if (hasExpiredReading(engine.getSnapshots())) engine.refreshAll({ force: true }).catch(() => { /* retried */ });
   }, CLOCK_MS);
-  setInterval(keepOnTop, 2000);
+  setInterval(() => {
+    // If the widget window ever disappears (crash, display change), bring it back instead of leaving nothing.
+    if (!widget && settings.widgetVisible) { log('rebuilding widget window'); createWidget(); }
+    keepOnTop();
+  }, 2000);
   setInterval(pollHover, 80);
   setInterval(() => { if (loginWatch.size) watchLogins(); }, 8000);
-  powerMonitor.on('resume', () => engine.refreshAll({ force: true }).catch(() => { /* retried */ }));
+  powerMonitor.on('resume', () => { log('resume'); engine.refreshAll({ force: true }).catch(() => { /* retried */ }); });
+  powerMonitor.on('shutdown', () => log('system shutdown'));
   screen.on('display-metrics-changed', () => { if (widget) widget.setPosition(...Object.values(visiblePosition(settings.position))); });
 });
 
 app.on('second-instance', openSettings);
+app.on('before-quit', () => log('quit requested'));
+app.on('child-process-gone', (_event, details) => log(`child process gone: ${details.type} ${details.reason}`));
 app.on('window-all-closed', event => event.preventDefault());
